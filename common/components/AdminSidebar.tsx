@@ -29,6 +29,11 @@ const menuItems: MenuItem[] = [
     path: "/admin/finances",
   },
   {
+    key: "analytics",
+    label: "Análises",
+    path: "/admin/analytics",
+  },
+  {
     key: "configuracoes",
     label: "Configurações",
     children: [
