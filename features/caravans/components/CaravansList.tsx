@@ -12,15 +12,30 @@ import {
 } from "@/features/caravans/hooks/caravans.hooks";
 import { CaravanWithId } from "@/features/caravans/models/caravans.model";
 import { useCountActiveByBus } from "@/features/registrations/hooks/registrations.hooks";
-import { App, Button, Drawer, Space, Spin, Table, Tag, Typography } from "antd";
+import { App, Button, Drawer, Select, Space, Spin, Table, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash } from "phosphor-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 const { Title } = Typography;
+
+interface CaravansListProps {
+  year: number;
+  onYearChange: (year: number) => void;
+}
+
+function buildYearOptions(currentYear: number): number[] {
+  const start = currentYear - 5;
+  const end = currentYear + 1;
+  const years: number[] = [];
+  for (let y = end; y >= start; y -= 1) {
+    years.push(y);
+  }
+  return years;
+}
 
 /** Same rule as the Status column: form open window (not DB flag alone). */
 function isCaravanFormWindowOpen(caravan: CaravanWithId): boolean {
@@ -29,6 +44,13 @@ function isCaravanFormWindowOpen(caravan: CaravanWithId): boolean {
   const formCloseAt = toDate(caravan.formCloseAt);
   if (!formOpenAt || !formCloseAt) return false;
   return now >= formOpenAt && now <= formCloseAt;
+}
+
+/** True when departureAt is already in the past. */
+function hasCaravanDeparted(caravan: CaravanWithId): boolean {
+  const departureAt = toDate(caravan.departureAt);
+  if (!departureAt) return false;
+  return departureAt < new Date();
 }
 
 interface CaravanOccupationProps {
@@ -104,7 +126,7 @@ const BusOccupation = ({ busId, caravanId }: BusOccupationProps) => {
   );
 };
 
-export const CaravansList = () => {
+export const CaravansList = ({ year, onYearChange }: CaravansListProps) => {
   const router = useRouter();
   const { data: session } = useSession();
   const isSecretary = session?.user?.role === "SECRETARY";
@@ -134,8 +156,15 @@ export const CaravansList = () => {
     setSelectedCaravanForPayment(null);
   };
 
-  const handleEdit = (caravanId: string) => {
-    setSelectedCaravanForEdit(caravanId);
+  const handleEdit = (caravan: CaravanWithId) => {
+    if (hasCaravanDeparted(caravan)) {
+      notification.warning({
+        title: "Aviso",
+        description: "Não é possível editar uma viagem que já partiu",
+      });
+      return;
+    }
+    setSelectedCaravanForEdit(caravan.id);
     setEditDrawerOpen(true);
   };
 
@@ -148,6 +177,26 @@ export const CaravansList = () => {
     setEditDrawerOpen(false);
     setSelectedCaravanForEdit(null);
   };
+
+  const yearOptions = useMemo(
+    () => buildYearOptions(new Date().getFullYear()),
+    []
+  );
+
+  const sortedCaravans = useMemo(
+    () =>
+      caravans
+        .filter((caravan) => {
+          const departureAt = toDate(caravan.departureAt);
+          return departureAt?.getFullYear() === year;
+        })
+        .sort((a, b) => {
+          const timeA = toDate(a.departureAt)?.getTime() ?? 0;
+          const timeB = toDate(b.departureAt)?.getTime() ?? 0;
+          return timeB - timeA;
+        }),
+    [caravans, year]
+  );
 
   const handleDelete = (caravan: CaravanWithId) => {
     modal.confirm({
@@ -241,13 +290,22 @@ export const CaravansList = () => {
           </Button>
           {!isSecretary && (
             <>
-              {isCaravanFormWindowOpen(record) && (
-                <Button
-                  type="link"
-                  icon={<Pencil size={16} />}
-                  onClick={() => handleEdit(record.id)}
-                />
-              )}
+              <Tooltip
+                title={
+                  hasCaravanDeparted(record)
+                    ? "Não é possível editar uma viagem que já partiu"
+                    : "Editar viagem"
+                }
+              >
+                <span>
+                  <Button
+                    type="link"
+                    icon={<Pencil size={16} />}
+                    disabled={hasCaravanDeparted(record)}
+                    onClick={() => handleEdit(record)}
+                  />
+                </span>
+              </Tooltip>
               <Button
                 type="link"
                 danger
@@ -264,23 +322,32 @@ export const CaravansList = () => {
 
   return (
     <>
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Title level={4} style={{ margin: 0 }}>
           Lista de Viagens
         </Title>
-        {!isSecretary && (
-          <Button
-            type="primary"
-            icon={<Plus size={16} />}
-            onClick={() => router.push("/admin/caravans/new")}
-          >
-            Nova Viagem
-          </Button>
-        )}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <Select
+            value={year}
+            onChange={onYearChange}
+            options={yearOptions.map((y) => ({ label: String(y), value: y }))}
+            className="w-full sm:w-36"
+            aria-label="Selecionar ano"
+          />
+          {!isSecretary && (
+            <Button
+              type="primary"
+              icon={<Plus size={16} />}
+              onClick={() => router.push("/admin/caravans/new")}
+            >
+              Nova Viagem
+            </Button>
+          )}
+        </div>
       </div>
       <Table
         columns={columns}
-        dataSource={caravans}
+        dataSource={sortedCaravans}
         rowKey="id"
         loading={loading}
         scroll={{ x: true }}
@@ -291,7 +358,7 @@ export const CaravansList = () => {
           responsive: true,
         }}
         locale={{
-          emptyText: "Nenhuma viagem criada ainda",
+          emptyText: "Nenhuma viagem neste ano",
         }}
       />
 
