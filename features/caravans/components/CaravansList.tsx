@@ -12,7 +12,7 @@ import {
 } from "@/features/caravans/hooks/caravans.hooks";
 import { CaravanWithId } from "@/features/caravans/models/caravans.model";
 import { useCountActiveByBus } from "@/features/registrations/hooks/registrations.hooks";
-import { App, Button, Drawer, Select, Space, Spin, Table, Tag, Typography } from "antd";
+import { App, Button, Drawer, Select, Space, Spin, Table, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { useSession } from "next-auth/react";
@@ -44,6 +44,13 @@ function isCaravanFormWindowOpen(caravan: CaravanWithId): boolean {
   const formCloseAt = toDate(caravan.formCloseAt);
   if (!formOpenAt || !formCloseAt) return false;
   return now >= formOpenAt && now <= formCloseAt;
+}
+
+/** True when departureAt is already in the past. */
+function hasCaravanDeparted(caravan: CaravanWithId): boolean {
+  const departureAt = toDate(caravan.departureAt);
+  if (!departureAt) return false;
+  return departureAt < new Date();
 }
 
 interface CaravanOccupationProps {
@@ -149,8 +156,15 @@ export const CaravansList = ({ year, onYearChange }: CaravansListProps) => {
     setSelectedCaravanForPayment(null);
   };
 
-  const handleEdit = (caravanId: string) => {
-    setSelectedCaravanForEdit(caravanId);
+  const handleEdit = (caravan: CaravanWithId) => {
+    if (hasCaravanDeparted(caravan)) {
+      notification.warning({
+        title: "Aviso",
+        description: "Não é possível editar uma viagem que já partiu",
+      });
+      return;
+    }
+    setSelectedCaravanForEdit(caravan.id);
     setEditDrawerOpen(true);
   };
 
@@ -276,13 +290,22 @@ export const CaravansList = ({ year, onYearChange }: CaravansListProps) => {
           </Button>
           {!isSecretary && (
             <>
-              {isCaravanFormWindowOpen(record) && (
-                <Button
-                  type="link"
-                  icon={<Pencil size={16} />}
-                  onClick={() => handleEdit(record.id)}
-                />
-              )}
+              <Tooltip
+                title={
+                  hasCaravanDeparted(record)
+                    ? "Não é possível editar uma viagem que já partiu"
+                    : "Editar viagem"
+                }
+              >
+                <span>
+                  <Button
+                    type="link"
+                    icon={<Pencil size={16} />}
+                    disabled={hasCaravanDeparted(record)}
+                    onClick={() => handleEdit(record)}
+                  />
+                </span>
+              </Tooltip>
               <Button
                 type="link"
                 danger
