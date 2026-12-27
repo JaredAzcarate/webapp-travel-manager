@@ -81,7 +81,7 @@ interface RegistrationFormProps {
   registrationId?: string;
   initialRegistrationData?: RegistrationWithId;
   caravanId?: string;
-  onSuccess?: () => void;
+  onSuccess?: (registration?: RegistrationWithId) => void;
 }
 
 export const RegistrationForm = ({
@@ -99,6 +99,9 @@ export const RegistrationForm = ({
   const secretaryChapelId = session?.user?.chapelId;
   const [form] = Form.useForm<FormValues>();
   const [privacyPolicyModalOpen, setPrivacyPolicyModalOpen] = useState(false);
+  const [waitlistAcknowledged, setWaitlistAcknowledged] = useState(false);
+  const [waitlistConfirmError, setWaitlistConfirmError] = useState(false);
+  const waitlistAcknowledgedRef = useRef(false);
   const [caravanSelectOpen, setCaravanSelectOpen] = useState(false);
   const [chapelSelectOpen, setChapelSelectOpen] = useState(false);
   const hasShownSuccessRef = useRef(false);
@@ -210,10 +213,19 @@ export const RegistrationForm = ({
     }
 
     if (capacityInfo?.isFull) {
+      if (mode === "create") {
+        return {
+          type: "warning" as const,
+          message:
+            "O autocarro desta unidade já está cheio. O seu nome entrará na lista de espera.",
+          available: true,
+        };
+      }
+
       return {
         type: "warning" as const,
         message:
-          "O autocarro que passará pela sua unidade não tem mais vagas. No entanto, o seu nome entrará na lista de espera",
+          "O autocarro desta unidade já está cheio. O seu nome entrará na lista de espera. Se se abrir alguma vaga, a lista de espera será analisada e será notificado caso essa vaga lhe seja atribuída.",
         available: true,
       };
     }
@@ -227,7 +239,7 @@ export const RegistrationForm = ({
     }
 
     return null;
-  }, [selectedChapelId, assignedBusId, capacityInfo, assignedBus]);
+  }, [selectedChapelId, assignedBusId, capacityInfo, assignedBus, mode]);
 
   const isBusAvailable = useMemo(() => {
     // If no chapel is selected, form should be disabled
@@ -259,6 +271,41 @@ export const RegistrationForm = ({
     prevHasLessThanOneYearAsMember.current = hasLessThanOneYearAsMember;
   }, [hasLessThanOneYearAsMember, form]);
 
+  // Reset waitlist acknowledgment when chapel or bus capacity changes
+  const prevWaitlistContextRef = useRef<{
+    chapelId?: string;
+    busId: string | null;
+    isFull: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (mode !== "create") {
+      return;
+    }
+    const nextContext = {
+      chapelId: selectedChapelId,
+      busId: assignedBusId,
+      isFull: capacityInfo?.isFull === true,
+    };
+    const prevContext = prevWaitlistContextRef.current;
+    if (
+      prevContext &&
+      (prevContext.chapelId !== nextContext.chapelId ||
+        prevContext.busId !== nextContext.busId ||
+        prevContext.isFull !== nextContext.isFull)
+    ) {
+      setWaitlistAcknowledged(false);
+      waitlistAcknowledgedRef.current = false;
+      setWaitlistConfirmError(false);
+    }
+    prevWaitlistContextRef.current = nextContext;
+  }, [
+    mode,
+    selectedChapelId,
+    assignedBusId,
+    capacityInfo?.isFull,
+    form,
+  ]);
+
   const prevChapelIdRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (
@@ -286,6 +333,9 @@ export const RegistrationForm = ({
           legalGuardianEmail: undefined,
           legalGuardianPhone: undefined,
         });
+        setWaitlistAcknowledged(false);
+        waitlistAcknowledgedRef.current = false;
+        setWaitlistConfirmError(false);
       }, 0);
       prevChapelIdRef.current = selectedChapelId;
       return () => clearTimeout(timer);
@@ -379,6 +429,9 @@ export const RegistrationForm = ({
         ordinances: [],
         privacyPolicyAccepted: false,
       });
+      setWaitlistAcknowledged(false);
+      waitlistAcknowledgedRef.current = false;
+      setWaitlistConfirmError(false);
     }
     prevAgeCategoryRef.current = ageCategory;
     prevSkipsOrdinancesRef.current = undefined;
@@ -473,7 +526,14 @@ export const RegistrationForm = ({
     }
   }, [mode, updateError, isUpdating, notification]);
 
+  const isWaitlistCreate = mode === "create" && capacityInfo?.isFull === true;
+
   const handleSubmit = async (values: FormValues) => {
+    if (isWaitlistCreate && !waitlistAcknowledgedRef.current) {
+      setWaitlistConfirmError(true);
+      return;
+    }
+
     let finalBusId = values.busId;
 
     if (mode === "create" && !finalBusId && selectedChapelId && selectedCaravanId) {
@@ -562,9 +622,9 @@ export const RegistrationForm = ({
       };
 
       try {
-        await createRegistrationAsync(input);
+        const createdRegistration = await createRegistrationAsync(input);
         if (onSuccess) {
-          onSuccess();
+          onSuccess(createdRegistration);
         }
       } catch (error) {
         // Error is already handled by the useEffect that watches createError
@@ -719,7 +779,16 @@ export const RegistrationForm = ({
               transition={sectionTransition(0)}
             >
               <Alert
-                title={busAssignmentMessage.message}
+                title={
+                  "title" in busAssignmentMessage && busAssignmentMessage.title
+                    ? busAssignmentMessage.title
+                    : busAssignmentMessage.message
+                }
+                description={
+                  "description" in busAssignmentMessage
+                    ? busAssignmentMessage.description
+                    : undefined
+                }
                 type={busAssignmentMessage.type}
                 showIcon
               />
@@ -1180,6 +1249,43 @@ export const RegistrationForm = ({
         />
       </motion.div>
 
+      {isWaitlistCreate ? (
+        <Alert
+          type="info"
+          showIcon
+          className="!bg-[#e8f6fa] !border !border-[#b3dce8]"
+          title="Confirmar inscrição na lista de espera"
+          description={
+            <div className="flex flex-col gap-3">
+              <Paragraph className="mb-0">
+                O autocarro já está cheio, mas o seu nome entrará na lista de
+                espera. Se se abrir alguma vaga, a lista de espera será
+                analisada e será notificado caso essa vaga lhe seja atribuída.
+              </Paragraph>
+              <Checkbox
+                checked={waitlistAcknowledged}
+                onChange={(event) => {
+                  setWaitlistAcknowledged(event.target.checked);
+                  waitlistAcknowledgedRef.current = event.target.checked;
+                  if (event.target.checked) {
+                    setWaitlistConfirmError(false);
+                  }
+                }}
+              >
+                Confirmo que, mesmo assim, quero continuar com a minha
+                inscrição.
+              </Checkbox>
+              {waitlistConfirmError ? (
+                <Paragraph type="danger" className="mb-0">
+                  Deve confirmar que, mesmo assim, quer continuar com a
+                  inscrição
+                </Paragraph>
+              ) : null}
+            </div>
+          }
+        />
+      ) : null}
+
       {/* Section 5: Submit Button */}
       <Form.Item>
         <motion.div
@@ -1200,10 +1306,14 @@ export const RegistrationForm = ({
           >
             {isPending
               ? mode === "create"
-                ? "A enviar inscrição..."
+                ? isWaitlistCreate
+                  ? "A entrar na lista de espera..."
+                  : "A enviar inscrição..."
                 : "A atualizar..."
               : mode === "create"
-                ? "Enviar inscrição"
+                ? isWaitlistCreate
+                  ? "Entrar na lista de espera"
+                  : "Enviar inscrição"
                 : "Atualizar inscrição"}
           </Button>
 

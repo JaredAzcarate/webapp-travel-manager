@@ -197,7 +197,14 @@ export const CaravanDistributionView = () => {
     setCreateDrawerOpen(true);
   };
 
-  const handleCreateSuccess = () => {
+  const handleCreateSuccess = (registration?: RegistrationWithId) => {
+    if (registration?.participationStatus === "WAITLIST") {
+      notification.warning({
+        title: "Lista de espera",
+        description:
+          "O autocarro já está cheio. O nome entrou na lista de espera. Se se abrir alguma vaga, a lista de espera será analisada e a pessoa será notificada caso essa vaga lhe seja atribuída.",
+      });
+    }
     setCreateDrawerOpen(false);
   };
 

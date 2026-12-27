@@ -31,6 +31,7 @@ function RegistrationSuccessContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const caravanIdFromUrl = searchParams.get("caravanId") ?? "";
+  const isWaitlist = searchParams.get("participationStatus") === "WAITLIST";
 
   const { caravan: caravanFromUrl, loading: loadingFromUrl } =
     useCaravan(caravanIdFromUrl);
@@ -44,6 +45,28 @@ function RegistrationSuccessContent() {
     () => (caravan ? resolveCaravanPricing(caravan) : resolveCaravanPricing({})),
     [caravan]
   );
+
+  const waitlistSteps = [
+    {
+      title: "Inscrição em lista de espera",
+      status: "finish" as const,
+      content: (
+        <span>
+          O autocarro já estava cheio. O seu nome entrou na lista de espera.
+        </span>
+      ),
+    },
+    {
+      title: "Análise da lista de espera se abrir vaga",
+      status: "process" as const,
+      content: (
+        <span>
+          Se se abrir alguma vaga, a lista de espera será analisada e será
+          notificado caso essa vaga lhe seja atribuída.
+        </span>
+      ),
+    },
+  ];
 
   const steps = [
     {
@@ -134,13 +157,23 @@ function RegistrationSuccessContent() {
           exit={sectionAnimation.exit}
           transition={sectionTransition(0)}
         >
-          <Alert
-            title="A sua inscrição foi registrada com sucesso."
-            description="Por favor, siga os passos abaixo para desfrutar da viagem."
-            type="success"
-            showIcon
-            className="mb-8"
-          />
+          {isWaitlist ? (
+            <Alert
+              title="A sua inscrição entrou na lista de espera"
+              description="O autocarro já está cheio. Se se abrir alguma vaga, a lista de espera será analisada e será notificado caso essa vaga lhe seja atribuída."
+              type="warning"
+              showIcon
+              className="mb-8"
+            />
+          ) : (
+            <Alert
+              title="A sua inscrição foi registrada com sucesso."
+              description="Por favor, siga os passos abaixo para desfrutar da viagem."
+              type="success"
+              showIcon
+              className="mb-8"
+            />
+          )}
         </motion.div>
       </AnimatePresence>
 
@@ -154,7 +187,11 @@ function RegistrationSuccessContent() {
           <Card>
             <div className="flex flex-col gap-4">
               <Title level={4}>Próximos passos:</Title>
-              <Steps orientation="vertical" items={steps} size="default" />
+              <Steps
+                orientation="vertical"
+                items={isWaitlist ? waitlistSteps : steps}
+                size="default"
+              />
             </div>
           </Card>
         </motion.div>

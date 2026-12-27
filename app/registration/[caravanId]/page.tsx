@@ -4,6 +4,7 @@ import { PublicContent } from "@/common/components/PublicContent";
 import { toDate } from "@/common/utils/timestamp.utils";
 import { useCaravan } from "@/features/caravans/hooks/caravans.hooks";
 import { RegistrationForm } from "@/features/registrations/components/RegistrationForm";
+import { RegistrationWithId } from "@/features/registrations/models/registrations.model";
 import { Alert, App, Card, Spin, Typography } from "antd";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo } from "react";
@@ -29,7 +30,21 @@ export default function PublicRegistrationPage() {
     return now >= formOpenAt && now <= formCloseAt;
   }, [caravan]);
 
-  const handleSuccess = () => {
+  const handleSuccess = (registration?: RegistrationWithId) => {
+    const isWaitlist = registration?.participationStatus === "WAITLIST";
+
+    if (isWaitlist) {
+      notification.warning({
+        title: "A sua inscrição entrou na lista de espera",
+        description:
+          "O autocarro já está cheio. Se se abrir alguma vaga, a lista de espera será analisada e será notificado caso essa vaga lhe seja atribuída.",
+      });
+      router.push(
+        `/registration/success?caravanId=${encodeURIComponent(caravanId)}&participationStatus=WAITLIST`
+      );
+      return;
+    }
+
     notification.success({
       title: "Sucesso",
       description: "A inscrição foi criada com sucesso",
