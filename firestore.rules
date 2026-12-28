@@ -143,5 +143,10 @@ service cloud.firestore {
     match /feedbackTickets/{ticketId} {
       allow read, write: if false;
     }
+
+    // Pre-registration tokens — Admin SDK only; never exposed on public caravan reads
+    match /caravanPreRegistration/{caravanId} {
+      allow read, write: if false;
+    }
   }
 }

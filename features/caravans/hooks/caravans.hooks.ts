@@ -50,7 +50,7 @@ export const useCaravan = (id: string) => {
 export const useCreateCaravan = () => {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: async (input: CreateCaravanInput) => {
+    mutationFn: async (input: CreateCaravanInput & { id?: string }) => {
       const response = await fetch("/api/caravans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -70,7 +70,7 @@ export const useCreateCaravan = () => {
     },
   });
 
-  const createCaravan = (input: CreateCaravanInput) => {
+  const createCaravan = (input: CreateCaravanInput & { id?: string }) => {
     mutation.mutate(input);
   };
 

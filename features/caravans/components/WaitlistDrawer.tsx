@@ -1,5 +1,6 @@
 "use client";
 
+import { toDate } from "@/common/utils/timestamp.utils";
 import { useBus, useBuses } from "@/features/buses/hooks/buses.hooks";
 import { useCaravan } from "@/features/caravans/hooks/caravans.hooks";
 import {
@@ -81,12 +82,8 @@ export const WaitlistDrawer = ({
       title: "Data de Inscrição",
       key: "createdAt",
       render: (_, record) => {
-        if (!record.createdAt) return "-";
-        const date =
-          "toDate" in record.createdAt
-            ? record.createdAt.toDate()
-            : new Date(record.createdAt);
-        return dayjs(date).format("DD/MM/YYYY HH:mm");
+        const date = toDate(record.createdAt);
+        return date ? dayjs(date).format("DD/MM/YYYY HH:mm") : "-";
       },
     },
     {

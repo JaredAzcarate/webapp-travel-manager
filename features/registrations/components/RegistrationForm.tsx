@@ -81,6 +81,7 @@ interface RegistrationFormProps {
   registrationId?: string;
   initialRegistrationData?: RegistrationWithId;
   caravanId?: string;
+  preRegistrationToken?: string;
   onSuccess?: (registration?: RegistrationWithId) => void;
 }
 
@@ -89,6 +90,7 @@ export const RegistrationForm = ({
   registrationId,
   initialRegistrationData,
   caravanId: propCaravanId,
+  preRegistrationToken,
   onSuccess,
 }: RegistrationFormProps) => {
   const { notification } = App.useApp();
@@ -622,7 +624,10 @@ export const RegistrationForm = ({
       };
 
       try {
-        const createdRegistration = await createRegistrationAsync(input);
+        const createdRegistration = await createRegistrationAsync({
+          ...input,
+          ...(preRegistrationToken ? { preRegistrationToken } : {}),
+        });
         if (onSuccess) {
           onSuccess(createdRegistration);
         }

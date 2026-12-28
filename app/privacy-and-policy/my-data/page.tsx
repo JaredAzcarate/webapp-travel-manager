@@ -211,7 +211,7 @@ function MyDataContent() {
         <motion.div {...pageAnimation}>
           <Card>
             <Alert
-              message="UUID não fornecido"
+              title="UUID não fornecido"
               description="Por favor, aceda a esta página através do link enviado por WhatsApp."
               type="error"
               showIcon
@@ -238,7 +238,7 @@ function MyDataContent() {
         <motion.div {...pageAnimation}>
           <Card>
             <Alert
-              message="Registo não encontrado"
+              title="Registo não encontrado"
               description="Não foi possível encontrar os seus dados. Por favor, verifique o link ou solicite um novo acesso."
               type="error"
               showIcon

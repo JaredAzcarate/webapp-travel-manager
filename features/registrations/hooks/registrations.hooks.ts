@@ -264,7 +264,9 @@ export const useCountCancelledByBus = (caravanId: string, busId: string) => {
 export const useCreateRegistration = () => {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (input: CreateRegistrationInput) => repository.create(input),
+    mutationFn: (
+      input: CreateRegistrationInput & { preRegistrationToken?: string }
+    ) => repository.create(input),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["registrations"] });
       queryClient.invalidateQueries({
@@ -298,11 +300,15 @@ export const useCreateRegistration = () => {
     },
   });
 
-  const createRegistration = (input: CreateRegistrationInput) => {
+  const createRegistration = (
+    input: CreateRegistrationInput & { preRegistrationToken?: string }
+  ) => {
     mutation.mutate(input);
   };
 
-  const createRegistrationAsync = async (input: CreateRegistrationInput) => {
+  const createRegistrationAsync = async (
+    input: CreateRegistrationInput & { preRegistrationToken?: string }
+  ) => {
     return mutation.mutateAsync(input);
   };
 

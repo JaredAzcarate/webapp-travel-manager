@@ -14,12 +14,12 @@ import {
   CreateCaravanInput,
   UpdateCaravanInput,
 } from "@/features/caravans/models/caravans.model";
-import { App, Button, DatePicker, Form, Input, InputNumber, Select } from "antd";
+import { App, Button, DatePicker, Form, Input, InputNumber, Select, Switch } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { Timestamp } from "firebase/firestore";
 import { useRouter } from "next/navigation";
-import { Check, X } from "phosphor-react";
-import { useEffect } from "react";
+import { Check, Copy, X } from "phosphor-react";
+import { useEffect, useState } from "react";
 
 interface FormValues {
   name: string;
@@ -27,6 +27,9 @@ interface FormValues {
   returnAt: Dayjs;
   formOpenAt: Dayjs;
   formCloseAt: Dayjs;
+  preRegistrationEnabled?: boolean;
+  preRegistrationOpenAt?: Dayjs;
+  preRegistrationCloseAt?: Dayjs;
   busIds?: { busId: string }[];
   adultPrice: number;
   childPrice: number;
@@ -49,6 +52,11 @@ export const CaravanForm = ({
   const router = useRouter();
   const [form] = Form.useForm<FormValues>();
   const { buses, loading: loadingBuses } = useBuses();
+  const preRegistrationEnabled = Form.useWatch("preRegistrationEnabled", form);
+  const [preRegistrationLink, setPreRegistrationLink] = useState<string | null>(
+    null
+  );
+  const [reservedCaravanId, setReservedCaravanId] = useState<string | null>(null);
 
   const {
     createCaravan,
@@ -80,6 +88,13 @@ export const CaravanForm = ({
         formCloseAt: toDate(initialCaravanData.formCloseAt)
           ? dayjs(toDate(initialCaravanData.formCloseAt))
           : undefined,
+        preRegistrationEnabled: initialCaravanData.preRegistrationEnabled ?? false,
+        preRegistrationOpenAt: toDate(initialCaravanData.preRegistrationOpenAt)
+          ? dayjs(toDate(initialCaravanData.preRegistrationOpenAt))
+          : undefined,
+        preRegistrationCloseAt: toDate(initialCaravanData.preRegistrationCloseAt)
+          ? dayjs(toDate(initialCaravanData.preRegistrationCloseAt))
+          : undefined,
         busIds: initialCaravanData.busIds?.map((busId) => ({ busId })) ?? [],
         adultPrice:
           initialCaravanData.pricing?.adultPrice ?? DEFAULT_CARAVAN_PRICING.adultPrice,
@@ -88,6 +103,108 @@ export const CaravanForm = ({
       });
     }
   }, [mode, initialCaravanData, form]);
+
+  useEffect(() => {
+    if (mode !== "edit" || !caravanId || !initialCaravanData?.preRegistrationEnabled) {
+      return;
+    }
+
+    let cancelled = false;
+    const loadLink = async () => {
+      try {
+        const response = await fetch(
+          `/api/caravans/${caravanId}/pre-registration`
+        );
+        if (!response.ok) {
+          return;
+        }
+        const data = await response.json();
+        if (!cancelled && typeof data.path === "string") {
+          setPreRegistrationLink(`${window.location.origin}${data.path}`);
+        }
+      } catch {
+        if (!cancelled) {
+          setPreRegistrationLink(null);
+        }
+      }
+    };
+
+    void loadLink();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, caravanId, initialCaravanData?.preRegistrationEnabled]);
+
+  const syncPreRegistrationSwitch = async (enabled: boolean) => {
+    if (!enabled) {
+      if (mode === "edit") {
+        setPreRegistrationLink(null);
+      }
+      if (mode === "edit" && caravanId) {
+        try {
+          const response = await fetch(
+            `/api/caravans/${caravanId}/pre-registration`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled: false }),
+            }
+          );
+          if (!response.ok) {
+            throw new Error("disable failed");
+          }
+        } catch {
+          notification.error({
+            title: "Erro",
+            description: "Não foi possível desativar a pré-inscrição.",
+          });
+        }
+      }
+      return;
+    }
+
+    try {
+      if (mode === "create") {
+        if (reservedCaravanId && preRegistrationLink) {
+          return;
+        }
+
+        const response = await fetch("/api/caravans", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reservePreRegistration: true }),
+        });
+        const data = await response.json();
+        if (!response.ok || typeof data.path !== "string" || typeof data.caravanId !== "string") {
+          throw new Error("reserve failed");
+        }
+        setReservedCaravanId(data.caravanId);
+        setPreRegistrationLink(`${window.location.origin}${data.path}`);
+        return;
+      }
+
+      if (mode === "edit" && caravanId) {
+        const response = await fetch(
+          `/api/caravans/${caravanId}/pre-registration`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: true }),
+          }
+        );
+        const data = await response.json();
+        if (!response.ok || typeof data.path !== "string") {
+          throw new Error("enable failed");
+        }
+        setPreRegistrationLink(`${window.location.origin}${data.path}`);
+      }
+    } catch {
+      notification.error({
+        title: "Erro",
+        description: "Não foi possível gerar o link de pré-inscrição.",
+      });
+    }
+  };
 
   useEffect(() => {
     if (mode === "create" && created) {
@@ -152,6 +269,15 @@ export const CaravanForm = ({
     const busIdsArray = values.busIds?.map((item) => item.busId) ?? [];
     const formOpenAt = convertToTimestamp(values.formOpenAt);
     const formCloseAt = convertToTimestamp(values.formCloseAt);
+    const preRegistrationEnabled = values.preRegistrationEnabled === true;
+    const preRegistrationOpenAt =
+      preRegistrationEnabled && values.preRegistrationOpenAt
+        ? convertToTimestamp(values.preRegistrationOpenAt)
+        : undefined;
+    const preRegistrationCloseAt =
+      preRegistrationEnabled && values.preRegistrationCloseAt
+        ? convertToTimestamp(values.preRegistrationCloseAt)
+        : undefined;
     const now = Timestamp.now();
 
     // Calculate isActive based on current time being between formOpenAt and formCloseAt
@@ -171,12 +297,25 @@ export const CaravanForm = ({
         returnAt: convertToTimestamp(values.returnAt),
         formOpenAt,
         formCloseAt,
+        preRegistrationEnabled,
+        ...(preRegistrationOpenAt ? { preRegistrationOpenAt } : {}),
+        ...(preRegistrationCloseAt ? { preRegistrationCloseAt } : {}),
         isActive,
         busIds: busIdsArray,
         pricing,
         financialStatus: "OPEN",
       };
-      createCaravan(input);
+      if (preRegistrationEnabled && !reservedCaravanId) {
+        notification.error({
+          title: "Erro",
+          description: "Não foi possível gerar o link de pré-inscrição.",
+        });
+        return;
+      }
+      createCaravan({
+        ...input,
+        ...(reservedCaravanId ? { id: reservedCaravanId } : {}),
+      });
     } else if (mode === "edit" && caravanId) {
       const input: UpdateCaravanInput = {
         name: values.name,
@@ -184,6 +323,9 @@ export const CaravanForm = ({
         returnAt: convertToTimestamp(values.returnAt),
         formOpenAt,
         formCloseAt,
+        preRegistrationEnabled,
+        ...(preRegistrationOpenAt ? { preRegistrationOpenAt } : {}),
+        ...(preRegistrationCloseAt ? { preRegistrationCloseAt } : {}),
         isActive,
         busIds: busIdsArray,
         pricing,
@@ -204,6 +346,7 @@ export const CaravanForm = ({
         busIds: [],
         adultPrice: DEFAULT_CARAVAN_PRICING.adultPrice,
         childPrice: DEFAULT_CARAVAN_PRICING.childPrice,
+        preRegistrationEnabled: false,
       }}
       onValuesChange={(changedValues, allValues) => {
         if (changedValues.busIds) {
@@ -314,6 +457,107 @@ export const CaravanForm = ({
           style={{ width: "100%" }}
         />
       </Form.Item>
+
+      <Form.Item
+        name="preRegistrationEnabled"
+        label="Ativar pré-inscrição"
+        valuePropName="checked"
+      >
+        <Switch onChange={(checked) => void syncPreRegistrationSwitch(checked)} />
+      </Form.Item>
+
+      {preRegistrationEnabled ? (
+        <>
+          <Form.Item
+            name="preRegistrationOpenAt"
+            label="Data e Hora de Início da Pré-inscrição"
+            rules={[
+              {
+                required: true,
+                message: "Por favor, selecione a data e hora de início da pré-inscrição",
+              },
+            ]}
+          >
+            <DatePicker
+              showTime
+              format="DD/MM/YYYY HH:mm"
+              placeholder="Selecione quando a pré-inscrição será aberta"
+              style={{ width: "100%" }}
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="preRegistrationCloseAt"
+            label="Data e Hora de Fim da Pré-inscrição"
+            dependencies={["preRegistrationOpenAt", "formOpenAt"]}
+            rules={[
+              {
+                required: true,
+                message: "Por favor, selecione a data e hora de fim da pré-inscrição",
+              },
+              ({ getFieldValue }) => ({
+                validator: (_, value: Dayjs | undefined) => {
+                  const preOpenAt = getFieldValue("preRegistrationOpenAt") as
+                    | Dayjs
+                    | undefined;
+                  const formOpenAt = getFieldValue("formOpenAt") as
+                    | Dayjs
+                    | undefined;
+                  if (value && preOpenAt && !value.isAfter(preOpenAt)) {
+                    return Promise.reject(
+                      new Error(
+                        "A data de fim da pré-inscrição deve ser posterior à data de início"
+                      )
+                    );
+                  }
+                  if (value && formOpenAt && value.isAfter(formOpenAt)) {
+                    return Promise.reject(
+                      new Error(
+                        "A pré-inscrição não pode terminar depois da abertura do formulário público"
+                      )
+                    );
+                  }
+                  return Promise.resolve();
+                },
+              }),
+            ]}
+          >
+            <DatePicker
+              showTime
+              format="DD/MM/YYYY HH:mm"
+              placeholder="Selecione quando a pré-inscrição será fechada"
+              style={{ width: "100%" }}
+            />
+          </Form.Item>
+
+          {preRegistrationLink ? (
+            <Form.Item label="Link de pré-inscrição">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input value={preRegistrationLink} readOnly />
+                <Button
+                  icon={<Copy size={16} />}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(preRegistrationLink);
+                      notification.success({
+                        title: "Link copiado",
+                        description: "O link de pré-inscrição foi copiado.",
+                      });
+                    } catch {
+                      notification.error({
+                        title: "Erro",
+                        description: "Não foi possível copiar o link.",
+                      });
+                    }
+                  }}
+                >
+                  Copiar link
+                </Button>
+              </div>
+            </Form.Item>
+          ) : null}
+        </>
+      ) : null}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Form.Item
@@ -457,7 +701,18 @@ export const CaravanForm = ({
 
       <Form.Item>
         <div className="flex gap-2">
-          <Button icon={<X size={16} />} onClick={() => router.back()}>
+          <Button
+            icon={<X size={16} />}
+            onClick={() => {
+              if (mode === "create" && reservedCaravanId) {
+                void fetch(
+                  `/api/caravans/${reservedCaravanId}/pre-registration`,
+                  { method: "DELETE" }
+                );
+              }
+              router.back();
+            }}
+          >
             Cancelar
           </Button>
           <Button
