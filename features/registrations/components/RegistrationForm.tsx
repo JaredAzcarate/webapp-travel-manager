@@ -784,16 +784,7 @@ export const RegistrationForm = ({
               transition={sectionTransition(0)}
             >
               <Alert
-                title={
-                  "title" in busAssignmentMessage && busAssignmentMessage.title
-                    ? busAssignmentMessage.title
-                    : busAssignmentMessage.message
-                }
-                description={
-                  "description" in busAssignmentMessage
-                    ? busAssignmentMessage.description
-                    : undefined
-                }
+                title={busAssignmentMessage.message}
                 type={busAssignmentMessage.type}
                 showIcon
               />
