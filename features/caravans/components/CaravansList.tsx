@@ -415,6 +415,7 @@ const EditCaravanDrawer = ({
           caravanId={caravan.id}
           initialCaravanData={caravan}
           onSuccess={onSuccess}
+          onCancel={onClose}
         />
       ) : (
         <p className="text-gray-500">Viagem não encontrada.</p>
