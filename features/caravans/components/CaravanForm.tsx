@@ -40,6 +40,7 @@ interface CaravanFormProps {
   caravanId?: string;
   initialCaravanData?: CaravanWithId;
   onSuccess?: () => void;
+  onCancel?: () => void;
 }
 
 export const CaravanForm = ({
@@ -47,6 +48,7 @@ export const CaravanForm = ({
   caravanId,
   initialCaravanData,
   onSuccess,
+  onCancel,
 }: CaravanFormProps) => {
   const { notification } = App.useApp();
   const router = useRouter();
@@ -709,6 +711,10 @@ export const CaravanForm = ({
                   `/api/caravans/${reservedCaravanId}/pre-registration`,
                   { method: "DELETE" }
                 );
+              }
+              if (onCancel) {
+                onCancel();
+                return;
               }
               router.back();
             }}
