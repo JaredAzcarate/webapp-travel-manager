@@ -75,7 +75,9 @@ export class RegistrationRepository {
     });
   }
 
-  async create(input: CreateRegistrationInput): Promise<RegistrationWithId> {
+  async create(
+    input: CreateRegistrationInput & { preRegistrationToken?: string }
+  ): Promise<RegistrationWithId> {
     const response = await fetch("/api/registrations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

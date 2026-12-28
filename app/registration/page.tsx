@@ -30,7 +30,7 @@ export default function PublicRegistrationPage() {
     <PublicContent>
       <Card>
         <Alert
-          message="Redirecionando..."
+          title="Redirecionando..."
           description="A redirecionar para a página de inscrição."
           type="info"
           showIcon

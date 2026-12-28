@@ -14,6 +14,9 @@ export interface Caravan {
   returnAt: Timestamp;
   formOpenAt: Timestamp;
   formCloseAt: Timestamp;
+  preRegistrationEnabled?: boolean;
+  preRegistrationOpenAt?: Timestamp;
+  preRegistrationCloseAt?: Timestamp;
   isActive: boolean;
   busIds: string[]; // references to buses.id
   pricing?: CaravanPricing;

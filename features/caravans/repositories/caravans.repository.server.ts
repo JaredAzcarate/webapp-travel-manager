@@ -3,6 +3,7 @@ import { CaravanWithId, CreateCaravanInput, UpdateCaravanInput } from '../models
 import { Timestamp } from 'firebase-admin/firestore';
 import { Timestamp as ClientTimestamp } from 'firebase/firestore';
 import { ordinanceRepositoryServer } from '@/features/ordinances/repositories/ordinances.repository.server';
+import { randomBytes } from 'crypto';
 
 export class CaravanRepositoryServer {
   private collectionName = 'caravans';
@@ -26,6 +27,8 @@ export class CaravanRepositoryServer {
         returnAt: this.convertAdminTimestampToClient(data.returnAt),
         formOpenAt: this.convertAdminTimestampToClient(data.formOpenAt),
         formCloseAt: this.convertAdminTimestampToClient(data.formCloseAt),
+        preRegistrationOpenAt: this.convertAdminTimestampToClient(data.preRegistrationOpenAt),
+        preRegistrationCloseAt: this.convertAdminTimestampToClient(data.preRegistrationCloseAt),
         createdAt: this.convertAdminTimestampToClient(data.createdAt),
         updatedAt: this.convertAdminTimestampToClient(data.updatedAt),
       };
@@ -48,12 +51,17 @@ export class CaravanRepositoryServer {
       returnAt: this.convertAdminTimestampToClient(data.returnAt),
       formOpenAt: this.convertAdminTimestampToClient(data.formOpenAt),
       formCloseAt: this.convertAdminTimestampToClient(data.formCloseAt),
+      preRegistrationOpenAt: this.convertAdminTimestampToClient(data.preRegistrationOpenAt),
+      preRegistrationCloseAt: this.convertAdminTimestampToClient(data.preRegistrationCloseAt),
       createdAt: this.convertAdminTimestampToClient(data.createdAt),
       updatedAt: this.convertAdminTimestampToClient(data.updatedAt),
     } as CaravanWithId;
   }
 
-  async create(input: CreateCaravanInput): Promise<CaravanWithId> {
+  async create(
+    input: CreateCaravanInput,
+    reservedId?: string
+  ): Promise<CaravanWithId> {
     const now = Timestamp.now();
 
     // Read ordinances from collection and transform to capacity limits
@@ -139,7 +147,19 @@ export class CaravanRepositoryServer {
       dataToSave.ordinanceCapacityCounts = initialCounts;
     }
 
-    const docRef = await adminDb.collection(this.collectionName).add(dataToSave);
+    const docRef = reservedId
+      ? adminDb.collection(this.collectionName).doc(reservedId)
+      : adminDb.collection(this.collectionName).doc();
+    const existingDoc = await docRef.get();
+    if (existingDoc.exists) {
+      throw new Error("Caravan id already exists");
+    }
+    await docRef.set(dataToSave);
+    if (input.preRegistrationEnabled) {
+      await this.ensurePreRegistrationToken(docRef.id);
+    } else if (reservedId) {
+      await adminDb.collection("caravanPreRegistration").doc(reservedId).delete();
+    }
     const docSnap = await docRef.get();
     const data = docSnap.data()!;
 
@@ -150,6 +170,8 @@ export class CaravanRepositoryServer {
       returnAt: this.convertAdminTimestampToClient(data.returnAt),
       formOpenAt: this.convertAdminTimestampToClient(data.formOpenAt),
       formCloseAt: this.convertAdminTimestampToClient(data.formCloseAt),
+      preRegistrationOpenAt: this.convertAdminTimestampToClient(data.preRegistrationOpenAt),
+      preRegistrationCloseAt: this.convertAdminTimestampToClient(data.preRegistrationCloseAt),
       createdAt: this.convertAdminTimestampToClient(data.createdAt),
       updatedAt: this.convertAdminTimestampToClient(data.updatedAt),
     } as CaravanWithId;
@@ -162,7 +184,71 @@ export class CaravanRepositoryServer {
       updatedAt: now,
     });
 
+    if (input.preRegistrationEnabled) {
+      await this.ensurePreRegistrationToken(id);
+    }
+
     return this.getById(id);
+  }
+
+  async reservePreRegistration(): Promise<{ caravanId: string; token: string }> {
+    const caravanId = adminDb.collection(this.collectionName).doc().id;
+    const token = await this.ensurePreRegistrationToken(caravanId);
+    return { caravanId, token };
+  }
+
+  async setPreRegistrationEnabled(
+    id: string,
+    enabled: boolean
+  ): Promise<string | null> {
+    await this.getById(id);
+    await adminDb.collection(this.collectionName).doc(id).update({
+      preRegistrationEnabled: enabled,
+      updatedAt: Timestamp.now(),
+    });
+
+    if (!enabled) {
+      return null;
+    }
+
+    return this.ensurePreRegistrationToken(id);
+  }
+
+  async deletePreRegistrationTokenIfCaravanMissing(
+    caravanId: string
+  ): Promise<void> {
+    const caravanSnap = await adminDb
+      .collection(this.collectionName)
+      .doc(caravanId)
+      .get();
+    if (caravanSnap.exists) {
+      return;
+    }
+
+    await adminDb.collection("caravanPreRegistration").doc(caravanId).delete();
+  }
+
+  async getPreRegistrationToken(caravanId: string): Promise<string | null> {
+    const snap = await adminDb
+      .collection("caravanPreRegistration")
+      .doc(caravanId)
+      .get();
+    const token = snap.data()?.token;
+    return typeof token === "string" && token.length > 0 ? token : null;
+  }
+
+  async ensurePreRegistrationToken(caravanId: string): Promise<string> {
+    const existing = await this.getPreRegistrationToken(caravanId);
+    if (existing) {
+      return existing;
+    }
+
+    const token = randomBytes(24).toString("hex");
+    await adminDb.collection("caravanPreRegistration").doc(caravanId).set({
+      token,
+      updatedAt: Timestamp.now(),
+    });
+    return token;
   }
 
   async delete(id: string): Promise<void> {

@@ -1,7 +1,29 @@
+import { toDate } from "@/common/utils/timestamp.utils";
 import { UpdateCaravanInput } from "@/features/caravans/models/caravans.model";
 import { caravanRepositoryServer } from "@/features/caravans/repositories/caravans.repository.server";
 import { requireAdminRole } from "@/lib/auth/panel-session.server";
 import { NextRequest, NextResponse } from "next/server";
+
+function validatePreRegistrationInput(input: UpdateCaravanInput): string | null {
+  if (!input.preRegistrationEnabled) {
+    return null;
+  }
+
+  const preOpenAt = toDate(input.preRegistrationOpenAt);
+  const preCloseAt = toDate(input.preRegistrationCloseAt);
+  const formOpenAt = toDate(input.formOpenAt);
+
+  if (!preOpenAt || !preCloseAt || !formOpenAt) {
+    return "Indique as datas de início e fim da pré-inscrição";
+  }
+  if (preOpenAt >= preCloseAt) {
+    return "A data de fim da pré-inscrição deve ser posterior à data de início";
+  }
+  if (preCloseAt > formOpenAt) {
+    return "A pré-inscrição não pode terminar depois da abertura do formulário público";
+  }
+  return null;
+}
 
 export async function PUT(
   request: NextRequest,
@@ -15,6 +37,14 @@ export async function PUT(
 
     const input: UpdateCaravanInput = await request.json();
     const { id } = await params;
+
+    const preRegistrationError = validatePreRegistrationInput(input);
+    if (preRegistrationError) {
+      return NextResponse.json(
+        { message: preRegistrationError },
+        { status: 400 }
+      );
+    }
 
     const caravan = await caravanRepositoryServer.update(id, input);
 
