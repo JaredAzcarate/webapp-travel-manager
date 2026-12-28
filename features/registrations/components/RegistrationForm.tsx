@@ -214,6 +214,18 @@ export const RegistrationForm = ({
       };
     }
 
+    if (
+      mode === "edit" &&
+      initialRegistrationData?.participationStatus === "WAITLIST"
+    ) {
+      return {
+        type: "warning" as const,
+        message:
+          "Esta inscrição permanecerá na lista de espera até ser promovida.",
+        available: true,
+      };
+    }
+
     if (capacityInfo?.isFull) {
       if (mode === "create") {
         return {
@@ -241,7 +253,14 @@ export const RegistrationForm = ({
     }
 
     return null;
-  }, [selectedChapelId, assignedBusId, capacityInfo, assignedBus, mode]);
+  }, [
+    selectedChapelId,
+    assignedBusId,
+    capacityInfo,
+    assignedBus,
+    mode,
+    initialRegistrationData?.participationStatus,
+  ]);
 
   const isBusAvailable = useMemo(() => {
     // If no chapel is selected, form should be disabled
@@ -409,10 +428,19 @@ export const RegistrationForm = ({
   }, [mode, isSecretaryPanel, secretaryChapelId, form]);
 
   useEffect(() => {
-    if (mode === "create" && assignedBusId && selectedChapelId) {
+    const shouldAssignBus =
+      mode === "create" ||
+      initialRegistrationData?.participationStatus === "WAITLIST";
+    if (shouldAssignBus && assignedBusId && selectedChapelId) {
       form.setFieldsValue({ busId: assignedBusId });
     }
-  }, [assignedBusId, selectedChapelId, form, mode]);
+  }, [
+    assignedBusId,
+    selectedChapelId,
+    form,
+    mode,
+    initialRegistrationData?.participationStatus,
+  ]);
 
   // Clear all fields after ageCategory when it changes
   useEffect(() => {
@@ -646,7 +674,10 @@ export const RegistrationForm = ({
       const input: UpdateRegistrationInput = {
         caravanId: values.caravanId,
         chapelId: values.chapelId,
-        busId: values.busId,
+        busId:
+          initialRegistrationData?.participationStatus === "WAITLIST"
+            ? assignedBusId || values.busId
+            : values.busId,
         phone: phoneValue,
         fullName: values.fullName,
         ageCategory: values.ageCategory,
@@ -799,11 +830,9 @@ export const RegistrationForm = ({
               : "flex flex-col gap-4"
           }
         >
-          {mode === "create" && (
-            <Form.Item name="busId" hidden>
-              <Input />
-            </Form.Item>
-          )}
+          <Form.Item name="busId" hidden>
+            <Input />
+          </Form.Item>
 
           <Form.Item
             name="ageCategory"

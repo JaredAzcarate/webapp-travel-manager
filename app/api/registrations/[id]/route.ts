@@ -31,11 +31,26 @@ export async function PUT(
     }
 
     const existing = await registrationRepositoryServer.getById(id);
+
+    if (
+      existing.participationStatus === "WAITLIST" &&
+      auth.user.role !== "ADMIN"
+    ) {
+      return NextResponse.json(
+        { message: "Acesso reservado a administradores" },
+        { status: 403 }
+      );
+    }
+
     const caravan = await caravanRepositoryServer.getById(existing.caravanId);
     const mergedOrdinances =
       input.ordinances !== undefined ? input.ordinances : existing.ordinances;
     if (mergedOrdinances?.length) {
       validateOrdinanceSelectionRules(mergedOrdinances, caravan);
+    }
+
+    if (existing.participationStatus === "WAITLIST") {
+      input.participationStatus = "WAITLIST";
     }
 
     const registration = await registrationRepositoryServer.update(id, input);
