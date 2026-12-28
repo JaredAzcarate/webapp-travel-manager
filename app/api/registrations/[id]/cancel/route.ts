@@ -1,5 +1,6 @@
 import { registrationRepositoryServer } from "@/features/registrations/repositories/registrations.repository.server";
 import { denySecretaryIfWrongChapel } from "@/lib/auth/registration-access.server";
+import { requireAdminRole } from "@/lib/auth/panel-session.server";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(
@@ -8,6 +9,14 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
+    const existing = await registrationRepositoryServer.getById(id);
+
+    if (existing.participationStatus === "WAITLIST") {
+      const auth = await requireAdminRole();
+      if (!auth.ok) {
+        return auth.response;
+      }
+    }
 
     const denied = await denySecretaryIfWrongChapel(id);
     if (denied) {

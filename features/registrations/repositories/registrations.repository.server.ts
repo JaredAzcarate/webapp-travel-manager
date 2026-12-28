@@ -504,10 +504,14 @@ export class RegistrationRepositoryServer {
         return existingRegistration;
       }
 
+      // Waitlist registrations never occupied a seat or ordinance slot.
+      const occupiedSeat = existingRegistration.participationStatus === 'ACTIVE';
+
       // All reads must be done before any writes
       let caravanSnap = null;
       let caravanRef = null;
       if (
+        occupiedSeat &&
         existingRegistration.ordinances &&
         existingRegistration.ordinances.length > 0
       ) {

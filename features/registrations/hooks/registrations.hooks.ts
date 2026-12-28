@@ -366,6 +366,9 @@ export const useUpdateRegistration = () => {
       queryClient.invalidateQueries({
         queryKey: ["registrations", "count", data.caravanId, data.busId],
       });
+      queryClient.invalidateQueries({
+        queryKey: ["waitlist", data.caravanId],
+      });
       // Invalidate caravan query to refresh ordinanceCapacityCounts
       queryClient.invalidateQueries({
         queryKey: ["caravans", data.caravanId],
