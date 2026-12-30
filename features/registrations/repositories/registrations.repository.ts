@@ -1,5 +1,4 @@
 import { db } from "@/common/lib/firebase";
-import { BusRepository } from "@/features/buses/repositories/buses.repository";
 import { CaravanWithId } from "@/features/caravans/models/caravans.model";
 import { CaravanRepository } from "@/features/caravans/repositories/caravans.repository";
 import {
@@ -32,7 +31,6 @@ import {
 export class RegistrationRepository {
   private collectionName = "registrations";
   private caravanRepository = new CaravanRepository();
-  private busRepository = new BusRepository();
 
   private migrateRegistration(data: unknown): RegistrationWithId {
     const registration = data as Partial<RegistrationWithId> & { id: string };
@@ -581,99 +579,17 @@ export class RegistrationRepository {
   }
 
   async promoteFromWaitlist(id: string): Promise<RegistrationWithId> {
-    return runTransaction(db, async (transaction) => {
-      const registrationRef = doc(db, this.collectionName, id);
-      const registrationSnap = await transaction.get(registrationRef);
-
-      if (!registrationSnap.exists()) {
-        throw new Error(`Registration with id ${id} not found`);
-      }
-
-      const existingRegistration = {
-        id: registrationSnap.id,
-        ...registrationSnap.data(),
-      } as RegistrationWithId;
-
-      if (existingRegistration.participationStatus !== "WAITLIST") {
-        throw new Error("Registration is not in waitlist");
-      }
-
-      // Verify bus capacity
-      const bus = await this.busRepository.getById(existingRegistration.busId);
-      const activeCount = await this.countActiveByBus(
-        existingRegistration.caravanId,
-        existingRegistration.busId
-      );
-
-      if (activeCount >= bus.capacity) {
-        throw new Error("Bus is full, cannot promote from waitlist");
-      }
-
-      // Get caravan to update ordinance capacity counts
-      const caravanRef = doc(db, "caravans", existingRegistration.caravanId);
-      const caravanSnap = await transaction.get(caravanRef);
-
-      if (!caravanSnap.exists()) {
-        throw new Error(
-          `Caravan with id ${existingRegistration.caravanId} not found`
-        );
-      }
-
-      const caravan = { id: caravanSnap.id, ...caravanSnap.data() } as CaravanWithId;
-      const now = Timestamp.now();
-
-      // Update registration to ACTIVE
-      transaction.update(registrationRef, {
-        participationStatus: "ACTIVE",
-        updatedAt: now,
-      });
-
-      // Increment ordinance capacity counts if there are ordinances
-      if (
-        existingRegistration.ordinances &&
-        existingRegistration.ordinances.length > 0
-      ) {
-        const userGender = existingRegistration.gender;
-        const updatedCounts = { ...(caravan.ordinanceCapacityCounts || {}) };
-
-        for (const ordinance of existingRegistration.ordinances) {
-          if (!updatedCounts[ordinance.ordinanceId]) {
-            updatedCounts[ordinance.ordinanceId] = {};
-          }
-
-          const currentCount = updatedCounts[ordinance.ordinanceId][ordinance.slot];
-          const currentLimit =
-            caravan.ordinanceCapacityLimits?.[ordinance.ordinanceId]?.[ordinance.slot];
-
-          // Initialize if doesn't exist
-          if (currentCount === undefined) {
-            if (isGenderSpecificLimit(currentLimit as CapacityValue)) {
-              updatedCounts[ordinance.ordinanceId][ordinance.slot] = { M: 0, F: 0 };
-            } else {
-              updatedCounts[ordinance.ordinanceId][ordinance.slot] = 0;
-            }
-          }
-
-          // Increment based on structure
-          const slotCounts = updatedCounts[ordinance.ordinanceId] as Record<
-            string,
-            CapacityValue
-          >;
-          incrementCountByGender(slotCounts, ordinance.slot, userGender);
-        }
-
-        transaction.update(caravanRef, {
-          ordinanceCapacityCounts: updatedCounts,
-          updatedAt: now,
-        });
-      }
-
-      const updatedDoc = await getDoc(registrationRef);
-      return {
-        id: updatedDoc.id,
-        ...updatedDoc.data(),
-      } as RegistrationWithId;
+    const response = await fetch(`/api/registrations/${id}/promote`, {
+      method: "POST",
     });
+
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.message || "Erro ao promover inscrição");
+    }
+
+    const result = await response.json();
+    return result.registration;
   }
 }
 

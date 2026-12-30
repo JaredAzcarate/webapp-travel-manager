@@ -559,6 +559,112 @@ export class RegistrationRepositoryServer {
       } as RegistrationWithId;
     });
   }
+
+  async promoteFromWaitlist(id: string): Promise<RegistrationWithId> {
+    return adminDb.runTransaction(async (transaction) => {
+      const registrationRef = adminDb.collection(this.collectionName).doc(id);
+      const registrationSnap = await transaction.get(registrationRef);
+
+      if (!registrationSnap.exists) {
+        throw new Error(`Registration with id ${id} not found`);
+      }
+
+      const existingRegistration = {
+        id: registrationSnap.id,
+        ...registrationSnap.data(),
+      } as RegistrationWithId;
+
+      if (existingRegistration.participationStatus !== 'WAITLIST') {
+        throw new Error('Registration is not in waitlist');
+      }
+
+      // All reads must be done before any writes
+      const busRef = adminDb.collection('buses').doc(existingRegistration.busId);
+      const busSnap = await transaction.get(busRef);
+
+      if (!busSnap.exists) {
+        throw new Error(`Bus with id ${existingRegistration.busId} not found`);
+      }
+
+      const busCapacity = (busSnap.data() as { capacity: number }).capacity;
+
+      // Count ACTIVE seats inside the transaction to keep the capacity check consistent
+      const activeQuery = adminDb
+        .collection(this.collectionName)
+        .where('caravanId', '==', existingRegistration.caravanId)
+        .where('busId', '==', existingRegistration.busId)
+        .where('participationStatus', '==', 'ACTIVE');
+      const activeSnap = await transaction.get(activeQuery);
+
+      if (activeSnap.size >= busCapacity) {
+        throw new Error('Bus is full, cannot promote from waitlist');
+      }
+
+      const caravanRef = adminDb.collection('caravans').doc(existingRegistration.caravanId);
+      const caravanSnap = await transaction.get(caravanRef);
+
+      if (!caravanSnap.exists) {
+        throw new Error(
+          `Caravan with id ${existingRegistration.caravanId} not found`
+        );
+      }
+
+      const caravan = { id: caravanSnap.id, ...caravanSnap.data() } as CaravanWithId;
+      const now = Timestamp.now();
+
+      // Update registration to ACTIVE
+      transaction.update(registrationRef, {
+        participationStatus: 'ACTIVE',
+        updatedAt: now,
+      });
+
+      // Increment ordinance capacity counts if there are ordinances
+      if (
+        existingRegistration.ordinances &&
+        existingRegistration.ordinances.length > 0
+      ) {
+        const userGender = existingRegistration.gender;
+        const updatedCounts = { ...(caravan.ordinanceCapacityCounts || {}) };
+
+        for (const ordinance of existingRegistration.ordinances) {
+          if (!updatedCounts[ordinance.ordinanceId]) {
+            updatedCounts[ordinance.ordinanceId] = {};
+          }
+
+          const currentCount = updatedCounts[ordinance.ordinanceId][ordinance.slot];
+          const currentLimit =
+            caravan.ordinanceCapacityLimits?.[ordinance.ordinanceId]?.[ordinance.slot];
+
+          // Initialize if doesn't exist
+          if (currentCount === undefined) {
+            if (isGenderSpecificLimit(currentLimit as CapacityValue)) {
+              updatedCounts[ordinance.ordinanceId][ordinance.slot] = { M: 0, F: 0 };
+            } else {
+              updatedCounts[ordinance.ordinanceId][ordinance.slot] = 0;
+            }
+          }
+
+          // Increment based on structure
+          const slotCounts = updatedCounts[ordinance.ordinanceId] as Record<
+            string,
+            CapacityValue
+          >;
+          incrementCountByGender(slotCounts, ordinance.slot, userGender);
+        }
+
+        transaction.update(caravanRef, {
+          ordinanceCapacityCounts: updatedCounts,
+          updatedAt: now,
+        });
+      }
+
+      return this.migrateRegistration({
+        ...existingRegistration,
+        participationStatus: 'ACTIVE',
+        updatedAt: now,
+      });
+    });
+  }
 }
 
 export const registrationRepositoryServer = new RegistrationRepositoryServer();
